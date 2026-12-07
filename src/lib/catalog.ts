@@ -134,9 +134,9 @@ function rowToService(row: Record<string, unknown>): CatalogService {
   // Arcada: protocolos e stackable
   const usesArch = tipo === 'protocolo' || tipo === 'stackable'
 
-  // planOnly: só existe se preco_po ou prazo_po estiverem preenchidos
+  // planOnly: só quando "Oferece somente planejamento" está marcado no Admin (coluna sliced_plan_only)
   let planOnly: PlanOnly | null = null
-  if (row.preco_po !== null || row.prazo_po !== null) {
+  if (row.sliced_plan_only === true) {
     const planPbq = row.plan_only_price_by_qty as Record<string, number> | null
     planOnly = {
       name:          `Planejamento — ${String(row.nome)}`,
