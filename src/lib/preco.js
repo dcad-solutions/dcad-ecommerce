@@ -132,6 +132,8 @@ export function mesclarCatalogo(data){
           tabelaQtd: generico ? dynSvc.priceByQty : undefined,
           // Etapas personalizadas: ordem das etapas do meio e definições (Serviços → Etapas personalizadas)
           ordemEtapas: dynSvc.ordemEtapas,
+          selecoesDentes: dynSvc.selecoesDentes,
+          previa: dynSvc.previa,
           etapasPers: dynSvc.etapasPers,
           // Campos que vêm do Supabase sobrescrevem o estático:
           _supabaseId: dynSvc._supabaseId, // id do serviço no banco (pedido, cupom e banners)

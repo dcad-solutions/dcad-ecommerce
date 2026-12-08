@@ -89,7 +89,7 @@ function calcAge(masked){
 // Catálogo base: src/lib/preco.js (compartilhado com o servidor)
 
 // ── Hook: carrega catálogo do Supabase com fallback para CATALOG estático ─────
-function useCatalog() {
+function useCatalog(previa=null) {
   const [catalog, setCatalog] = useState(CATALOG);
   const [loading, setLoading] = useState(true);
   const fetched = useRef(false);
@@ -97,7 +97,7 @@ function useCatalog() {
   useEffect(() => {
     if (fetched.current) return;
     fetched.current = true;
-    fetchCatalog()
+    fetchCatalog(undefined, previa)
       .then((data) => {
         if (data && data.length > 0) {
           // Mescla dados dinâmicos com campos do CATALOG estático que não vêm do Supabase
@@ -270,18 +270,22 @@ function MiniaturasServico({urls,nome,cor}){
   );
 }
 
-export default function App() {
-  const [screen,setScreen]=useState(function(){try{var s=localStorage.getItem("dcad_session");return s?"dashboard":"auth";}catch{return "auth";}});
+/**
+ * Modo prévia (Admin → Serviços → Prévia no portal): telas reais, sem login e sem criar pedido.
+ * @param {{ previa?: Record<string, any> | null }} [props]
+ */
+export default function App({previa=null}={}) {
+  const [screen,setScreen]=useState(function(){if(previa)return "previaCarregando";try{var s=localStorage.getItem("dcad_session");return s?"dashboard":"auth";}catch{return "auth";}});
   const [screenVisible,setScreenVisible]=useState(true);
   const [pendingScreen,setPendingScreen]=useState(null);
   const [authTab,setAuthTab]=useState("login");
   const [forgotPw,setForgotPw]=useState(false);
   const [forgotEmail,setForgotEmail]=useState("");
   const [forgotSent,setForgotSent]=useState(false);
-  const [dentist,setDentist]=useState(function(){try{var s=localStorage.getItem("dcad_session");return s?JSON.parse(s):null;}catch{return null;}});
+  const [dentist,setDentist]=useState(function(){if(previa)return {nome:"Prévia",email:"",cadastro_completo:true,previa:true};try{var s=localStorage.getItem("dcad_session");return s?JSON.parse(s):null;}catch{return null;}});
   const inactivityTimerRef=React.useRef(null);
   const [inactivityWarning,setInactivityWarning]=useState(false);
-  const [profileComplete,setProfileComplete]=useState(function(){try{var s=localStorage.getItem("dcad_session");if(s){var d=JSON.parse(s);return!!d.cadastro_completo;}return false;}catch{return false;}});
+  const [profileComplete,setProfileComplete]=useState(function(){if(previa)return true;try{var s=localStorage.getItem("dcad_session");if(s){var d=JSON.parse(s);return!!d.cadastro_completo;}return false;}catch{return false;}});
   const [profile,setProfile]=useState(function(){try{var s=localStorage.getItem("dcad_profile");if(s)return JSON.parse(s);}catch{}return{docType:"cpf",cpf:"",cnpj:"",razaoSocial:"",rua:"",numero:"",bairro:"",complemento:"",cidade:"",estado:"",cep:"",entregaIgual:true,entRua:"",entNumero:"",entBairro:"",entComplemento:"",entCidade:"",entEstado:"",entCep:""};});
   // Impressoras 3D cadastradas pelo cliente — múltiplas, relacionadas por tipo de serviço
   const [printers,setPrinters]=useState([]); // [{id,apelido,marca,modelo,resina_marca,resina_modelo,camada,exposicao,serviceTypes[]}]
@@ -291,7 +295,7 @@ export default function App() {
   const [authError,setAuthError]=useState("");
   const [loginForm,setLoginForm]=useState({email:"",senha:""});
   const [regForm,setRegForm]=useState({tipo:"dentista",nome:"",cro:"",especialidade:"",clinica:"",celular:"",temWhatsapp:false,aceitaWhatsapp:false,email:"",senha:"",confirmaSenha:"",docType:"cnpj",cpf:"",cnpj:"",razaoSocial:"",rua:"",numero:"",bairro:"",complemento:"",cidade:"",estado:"",cep:"",entregaIgual:true,entRua:"",entNumero:"",entBairro:"",entComplemento:"",entCidade:"",entEstado:"",entCep:""});
-  const [patient,setPatient]=useState(null);
+  const [patient,setPatient]=useState(previa?{id:null,nome:"Paciente (prévia)"}:null);
   const [patForm,setPatForm]=useState({nome:"",nasc:""});
   const [patSearch,setPatSearch]=useState("");
   const [cepLoading,setCepLoading]=useState(null);
@@ -428,7 +432,19 @@ export default function App() {
   const set=(k,v)=>setA(a=>({...a,[k]:v}));
 
   // ── Catálogo dinâmico (Supabase) com fallback para CATALOG estático ─────
-  const { catalog, loading: catalogLoading } = useCatalog();
+  const { catalog, loading: catalogLoading } = useCatalog(previa);
+  // Prévia: abre direto na especialidade do serviço em prévia
+  useEffect(()=>{
+    if(!previa||catalogLoading||screen!=="previaCarregando")return;
+    const sp=catalog.find(x=>x.services?.some(sv=>sv.previa));
+    const sv=sp?.services.find(x=>x.previa);
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if(!sp||!sv){setScreen("previaErro");return;}
+    setSpecialty(sp);
+    if(["imp3d","consult"].includes(sp.id)){setServiceType(sp.id==="imp3d"?"print":null);setService(sv);setScreen(0);}
+    else setScreen("serviceType");
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[previa,catalogLoading,catalog,screen]);
 
   // Mostrar popup de primeiro acesso (substitui redirect automático para tutorial)
   useEffect(()=>{
@@ -604,6 +620,7 @@ export default function App() {
   const INACTIVITY_WARN=4*60*1000;  // aviso 1min antes
 
   function resetInactivityTimer(){
+    if(previa)return;
     if(inactivityTimerRef.current)clearTimeout(inactivityTimerRef.current);
     setInactivityWarning(false);
     inactivityTimerRef.current=setTimeout(function(){
@@ -617,6 +634,7 @@ export default function App() {
   // Persistir sessão no localStorage
   React.useEffect(function(){
     try{
+      if(previa)return;
       if(dentist){localStorage.setItem("dcad_session",JSON.stringify(dentist));}
       else{localStorage.removeItem("dcad_session");localStorage.removeItem("dcad_profile");}
     }catch{}
@@ -1471,6 +1489,17 @@ input,textarea,select{touch-action:manipulation;}
           onClick={()=>setToast("")}
           style={{position:"fixed",bottom:"max(24px,env(safe-area-inset-bottom,24px))",left:"50%",transform:"translateX(-50%)",background:C.dark3,border:`1px solid ${C.border2}`,color:C.text,padding:"12px 20px",borderRadius:12,fontSize:13,fontWeight:600,zIndex:100,cursor:"pointer",whiteSpace:"normal",width:"max-content",boxShadow:"0 4px 20px rgba(0,0,0,0.5)",maxWidth:"calc(100vw - 32px)",textAlign:"center"}}>
           {toast} <span aria-hidden="true" style={{opacity:.5,marginLeft:6}}>×</span>
+        </div>
+      )}
+
+      {previa&&(
+        <div role="status" style={{background:C.red,color:"#fff",textAlign:"center",fontSize:13,fontWeight:700,padding:"8px 16px"}}>
+          MODO PRÉVIA — como o cliente verá este serviço. Nenhum pedido é criado.
+        </div>
+      )}
+      {(screen==="previaCarregando"||screen==="previaErro")&&(
+        <div style={{maxWidth:520,margin:"80px auto",padding:"0 16px",textAlign:"center",color:C.textSec,fontSize:15}}>
+          {screen==="previaCarregando"?"Carregando a prévia…":"Não foi possível montar a prévia deste serviço. Volte ao Admin e tente de novo."}
         </div>
       )}
 
@@ -3414,6 +3443,29 @@ input,textarea,select{touch-action:manipulation;}
                 </div>
               ):(
                 <div style={{marginBottom:16}}>
+                  {/* Seleções rápidas do Admin (ex.: 13 a 23); só as que cabem no Máx. dentes */}
+                  {(()=>{
+                    const atalhos=(service?.selecoesDentes||[]).filter(x=>x.dentes?.length&&(!limite||x.dentes.length<=limite));
+                    if(!atalhos.length)return null;
+                    const igual=(x)=>x.dentes.length===A.teeth.length&&x.dentes.every(d=>A.teeth.includes(d));
+                    return(
+                      <div style={{marginBottom:12}}>
+                        <div style={{fontSize:12,fontWeight:700,color:C.textSec,textTransform:"uppercase",letterSpacing:"0.05em",marginBottom:8}}>Seleção rápida</div>
+                        <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+                          {atalhos.map((x,i)=>{
+                            const on=igual(x);
+                            return(
+                              <button key={i} type="button" aria-pressed={on} onClick={()=>setA(a=>({...a,teeth:on?[]:[...x.dentes]}))}
+                                title={x.dentes.join(", ")}
+                                style={{minHeight:40,padding:"0 16px",borderRadius:20,fontSize:14,fontWeight:800,cursor:"pointer",border:`1.5px solid ${on?C.red:C.border}`,background:on?"rgba(229,34,41,0.12)":C.dark2,color:on?"#fff":C.text}}>
+                                {x.nome}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })()}
                   <Odontogram selected={A.teeth} onToggle={n=>setA(a=>a.teeth.includes(n)?{...a,teeth:a.teeth.filter(t=>t!==n)}:(limite&&a.teeth.length>=limite?a:{...a,teeth:[...a.teeth,n]}))}/>
                   <div style={{fontSize:13,color:limite&&A.teeth.length>=limite?C.yellow:C.textSec,textAlign:"center",marginTop:8}}>
                     {A.teeth.length===0?"Nenhum dente selecionado":`${A.teeth.length} dente${A.teeth.length>1?"s":""}${limite?` de ${limite}`:""}: ${[...A.teeth].sort((x,y)=>x-y).join(", ")}`}
@@ -4642,6 +4694,7 @@ function InfinitePayCheckout({amount,services,patient,dentist,freight,couponDisc
   const boletoBloqueado=responsavel==="dentista"&&boleto.carregado&&!boleto.liberado;
 
   async function handlePay(){
+    if(dentist?.previa){setPayError("Prévia do Admin: o pedido não é criado. Feche esta aba para voltar ao cadastro do serviço.");return;}
     if(!profileComplete){onProfileIncomplete();return;}
     if(!method&&!creditoCobreTudo){return;}
     if(!responsavel){return;}

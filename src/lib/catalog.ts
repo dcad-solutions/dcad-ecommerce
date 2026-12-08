@@ -66,6 +66,10 @@ export interface CatalogService {
   // Etapas personalizadas: ordem ('sel' | 'implante' | 'fatiado' | 'prazo' | 'e:<id>') e definições por id
   ordemEtapas?: string[]
   etapasPers?: Record<string, EtapaPers>
+  // Seleções rápidas de dentes do odontograma (ex.: 13 a 23)
+  selecoesDentes?: { nome: string; dentes: number[] }[]
+  // Modo prévia (Admin): serviço ainda não salvo
+  previa?: boolean
   // Metadados do Supabase
   _supabaseId?: number
 }
@@ -179,6 +183,7 @@ function rowToService(row: Record<string, unknown>): CatalogService {
     unidade:       String(row.unidade || 'unidade'),
     precoPorDente: row.preco_por_dente === true,
     ordemEtapas:   Array.isArray(row.ordem_etapas) ? (row.ordem_etapas as string[]) : [],
+    selecoesDentes: Array.isArray(row.selecoes_dentes) ? (row.selecoes_dentes as { nome: string; dentes: number[] }[]) : [],
     // Regras de preço e fluxo vindas do Supabase
     priceByQty:    pbq && Object.keys(pbq).length > 0 ? pbq : undefined,
     brandFees:     bf  && Object.keys(bf).length  > 0 ? bf  : undefined,
@@ -190,7 +195,8 @@ function rowToService(row: Record<string, unknown>): CatalogService {
 
 /** Busca o catálogo do Supabase e retorna no formato CatalogSpecialty[] */
 // client: o navegador usa o cliente anônimo/logado; o servidor passa o cliente do servidor para conferir preços
-export async function fetchCatalog(client: { from: typeof supabase.from } = supabase): Promise<CatalogSpecialty[]> {
+// previa: linha do serviço vinda do formulário do Admin (Prévia no portal) — substitui o serviço salvo ou entra na especialidade
+export async function fetchCatalog(client: { from: typeof supabase.from } = supabase, previa?: Record<string, unknown> | null): Promise<CatalogSpecialty[]> {
   // Busca serviços e imagens das especialidades em paralelo
   const [servicosResult, especialidadesResult, etapasResult] = await Promise.all([
     client.from('servicos').select('*').eq('ativo', true).order('especialidade').order('nome'),
@@ -200,7 +206,12 @@ export async function fetchCatalog(client: { from: typeof supabase.from } = supa
   const etapasPorId: Record<string, EtapaPers> = {}
   for (const e of (etapasResult.data || []) as EtapaPers[]) etapasPorId[e.id] = e
 
-  const { data, error } = servicosResult
+  let { data } = servicosResult
+  const { error } = servicosResult
+  if (previa) {
+    const pid = previa.id ? String(previa.id) : null
+    data = [...(data || []).filter(r => !pid || String(r.id) !== pid), { ...previa, id: pid || 'previa', _previa: true }]
+  }
 
   if (error || !data || data.length === 0) {
     console.warn('[D-CAD] fetchCatalog: usando fallback estático.', error?.message)
@@ -220,9 +231,10 @@ export async function fetchCatalog(client: { from: typeof supabase.from } = supa
   const grouped: Record<string, { rows: Record<string, unknown>[] }> = {}
   for (const row of data) {
     const esp = String(row.especialidade || 'Outros')
-    if (ativas && !ativas.has(esp)) continue
+    const ehPrevia = (row as Record<string, unknown>)._previa === true
+    if (ativas && !ativas.has(esp) && !ehPrevia) continue
     // Fora da vitrine: só entra como complementar/adicional de outro serviço
-    if (row.vitrine === false) continue
+    if (row.vitrine === false && !ehPrevia) continue
     if (!grouped[esp]) grouped[esp] = { rows: [] }
     grouped[esp].rows.push(row as Record<string, unknown>)
   }
@@ -239,6 +251,7 @@ export async function fetchCatalog(client: { from: typeof supabase.from } = supa
       imagem:   imagemMap[esp],
       services: rows.map(r => {
         const sv = rowToService(r)
+        if (r._previa === true) sv.previa = true
         // Só as etapas personalizadas ativas que o serviço usa (as desativadas somem do pedido)
         const ids = (sv.ordemEtapas || []).filter(k => k.startsWith('e:')).map(k => k.slice(2))
         sv.etapasPers = Object.fromEntries(ids.filter(id => etapasPorId[id]).map(id => [id, etapasPorId[id]]))
