@@ -154,6 +154,7 @@ export async function POST(req: NextRequest) {
       servico_id: typeof it.servicoId === 'string' && UUID.test(it.servicoId) ? it.servicoId : null,
       // Respostas das etapas personalizadas (conferidas no servidor)
       ...(Array.isArray(it.etapasResumo) && it.etapasResumo.length ? { etapas: it.etapasResumo } : {}),
+      ...(Array.isArray(it.dispensadosResumo) && it.dispensadosResumo.length ? { dispensados: it.dispensadosResumo } : {}),
     })),
     observacoes: itens.map(it => txt(it.observacoes, 1000)).filter(Boolean).join('\n\n') || null,
     pagamento_forma: forma,

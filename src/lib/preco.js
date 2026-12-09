@@ -135,6 +135,7 @@ export function mesclarCatalogo(data){
           selecoesDentes: dynSvc.selecoesDentes,
           previa: dynSvc.previa,
           etapasPers: dynSvc.etapasPers,
+          inclusosDispensaveis: dynSvc.inclusosDispensaveis,
           // Campos que vêm do Supabase sobrescrevem o estático:
           _supabaseId: dynSvc._supabaseId, // id do serviço no banco (pedido, cupom e banners)
               name:     dynSvc.name     || staticSvc.name,
@@ -185,6 +186,13 @@ export function acrescimoEtapas(service,sv){
     }
   }
   return soma;
+}
+
+/** Itens inclusos dispensados pelo cliente que valem desconto: só em Planejamento + Impressão, uma vez por item */
+export function itensDispensados(service,sv,serviceType){
+  if(serviceType!=="print")return [];
+  const ids=new Set(Array.isArray(sv?.dispensados)?sv.dispensados.map(String):[]);
+  return (service?.inclusosDispensaveis||[]).filter(i=>ids.has(i.id));
 }
 
 export function servicoParaCalculo(sv, serviceType){
@@ -261,6 +269,9 @@ export function calcularPrecoItem({ service, serviceType, discount }, sv){
 
     // ── Etapas personalizadas cobradas (acréscimo por opção: uma vez ou por arcada/dente) ──
     t+=acrescimoEtapas(service,sv);
+
+    // ── Itens inclusos dispensados (desconto fixo por item, só Plan. + Impressão) ──
+    t=Math.max(0,t-itensDispensados(service,sv,serviceType).reduce((s,i)=>s+i.valor,0));
 
     // ── Arquivo p/ impressão ───────────────────────────────────────────────
     if(sv.slicedFile&&serviceType==="planOnly"&&service?.planOnly?.offersSlicedFile){

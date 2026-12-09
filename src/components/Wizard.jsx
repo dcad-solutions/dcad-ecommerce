@@ -578,13 +578,26 @@ export default function App({previa=null}={}) {
     }
   }
 
+  /* Itens inclusos dispensados no resumo (só Plan. + Impressão): desconto fixo por item, preço refeito */
+  function alternarDispensa(sv,itemId){
+    const svc=catalog.flatMap(c=>c.services||[]).find(s=>s._supabaseId&&String(s._supabaseId)===String(sv.servicoId));
+    if(!svc||sv.serviceType!=="print")return;
+    const atual=sv.dispensados||[];
+    const novo={...sv,dispensados:atual.includes(itemId)?atual.filter(x=>x!==itemId):[...atual,itemId]};
+    novo.total=calcularPrecoItem({service:svc,serviceType:sv.serviceType,discount},novo)+(sv.freight?.value||0);
+    setServices(s=>s.map(x=>x.id===sv.id?novo:x));
+  }
   function finalize(){
     const freightVal=serviceType==="print"?freight.value:0;
+    // Ao editar um item do carrinho, mantém os itens que o cliente já tinha dispensado
+    const dispensaveis=serviceType==="print"?(service?.inclusosDispensaveis||[]):[];
+    const dispensados=(editingOriginal?.dispensados||[]).filter(id=>dispensaveis.some(i=>i.id===id));
     const svcName=service?.name||(specialty?.name+" — Serviço");
     const svc={id:editingId||Date.now(),servicoId:service?._supabaseId||null,generico:!!service?.generico,specialty:specialty?.name,name:svcName+(!service?.generico&&A.teeth.length>1?" (2 dentes)":""),teeth:[...A.teeth],arch:{...A.arch},implantQty:A.implantQty,dsd3dAddon:A.dsd3dAddon,brand:A.brand,kit:A.kit,model:A.model||(A.modelText||"Não especificado"),comps:{...A.comps},observacoes:A.observacoes,urgency:A.urgency,slicedFile:A.slicedFile,printerId:A.printerId||null,serviceType,
       etapas:Object.fromEntries(Object.entries(A.etapas||{}).filter(([id,v])=>etapasDef[id]&&v?.length)),
       etapasResumo:Object.entries(A.etapas||{}).filter(([id,v])=>etapasDef[id]&&v?.length).map(([id,v])=>({titulo:etapasDef[id].titulo,respostas:v.map(o=>etapasDef[id].opcoes.find(x=>x.id===o)?.rotulo).filter(Boolean)})),
-      freight:freightVal>0?{...freight}:null,total:calcTotal(A)+freightVal};
+      dispensaveis,dispensados,
+      freight:freightVal>0?{...freight}:null,total:calcTotal({...A,dispensados})+freightVal};
     setServices(s=>[...s,svc]);
     if(service){trackFrequentService({...service,specialty:specialty?.name,specialtyColor:specialty?.color});}
     setEditingId(null);
@@ -4361,6 +4374,22 @@ input,textarea,select{touch-action:manipulation;}
                   :(sv.arch?.sup||sv.arch?.inf)&&<Row label={`Arcada(s): ${[sv.arch.sup&&"Superior",sv.arch.inf&&"Inferior"].filter(Boolean).join(" + ")}${sv.implantQty?(()=>{const lbl={4:"ALL-ON-4",5:"ALL-ON-X",6:"ALL-ON-6"};return typeof sv.implantQty==="object"?` · Sup: ${lbl[sv.implantQty.sup]||"—"} / Inf: ${lbl[sv.implantQty.inf]||"—"}`:` · ${lbl[sv.implantQty]||sv.implantQty+" implantes"}`;})():""}`} val={sv.generico?"":fmt((service?.price||0)*((sv.arch?.sup?1:0)+(sv.arch?.inf?1:0)))} small/>
                 }
                 {(sv.etapasResumo||[]).map((r,i)=><Row key={"et"+i} label={`${r.titulo}: ${r.respostas.join(", ")}`} val="" small/>)}
+                {sv.serviceType==="print"&&sv.dispensaveis?.length>0&&(
+                  <div style={{marginTop:10,padding:"10px 12px",background:"rgba(229,34,41,0.05)",border:"1px solid rgba(229,34,41,0.15)",borderRadius:8}}>
+                    <div style={{fontSize:12,fontWeight:800,color:C.red,letterSpacing:.6,marginBottom:2}}>QUER UM DESCONTO? DISPENSE UM ITEM INCLUSO</div>
+                    <div style={{fontSize:12,color:C.textSec,marginBottom:6}}>Desmarque o que você não precisa receber.</div>
+                    {sv.dispensaveis.map(i=>{
+                      const incluso=!(sv.dispensados||[]).includes(i.id);
+                      return(
+                        <label key={i.id} style={{display:"flex",alignItems:"center",gap:10,minHeight:44,cursor:"pointer"}}>
+                          <input type="checkbox" checked={incluso} onChange={()=>alternarDispensa(sv,i.id)} style={{width:18,height:18,accentColor:C.red,flexShrink:0}}/>
+                          <span style={{flex:1,minWidth:0,fontSize:13,color:incluso?C.text:C.textSec,textDecoration:incluso?"none":"line-through",overflowWrap:"anywhere"}}>{i.nome}</span>
+                          <span style={{fontSize:12,fontWeight:700,color:incluso?C.textSec:C.red,whiteSpace:"nowrap"}}>{incluso?`− ${fmt(i.valor)} se dispensar`:`− ${fmt(i.valor)}`}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
                 {sv.brand==="STRAUMANN"&&<Row label="Adicional Straumann" val={`+ ${fmt(P.strauAdd)}`} small/>}
                 {sv.dsd3dAddon&&<Row label="Plan. Digital do Sorriso 3D" val={`+ ${fmt(P.dsd3dProto)}`} small/>}
                 {sv.comps?.captura?.length>0&&<Row label={`Prov. captura ×${sv.comps.captura.length}`} val={`+ ${fmt(P.provCaptura*sv.comps.captura.length)}`} small/>}

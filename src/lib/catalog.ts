@@ -68,6 +68,8 @@ export interface CatalogService {
   etapasPers?: Record<string, EtapaPers>
   // Seleções rápidas de dentes do odontograma (ex.: 13 a 23)
   selecoesDentes?: { nome: string; dentes: number[] }[]
+  // Itens inclusos que o cliente pode dispensar no resumo (só Plan. + Impressão), com desconto fixo por item
+  inclusosDispensaveis?: { id: string; nome: string; valor: number }[]
   // Modo prévia (Admin): serviço ainda não salvo
   previa?: boolean
   // Metadados do Supabase
@@ -198,11 +200,14 @@ function rowToService(row: Record<string, unknown>): CatalogService {
 // previa: linha do serviço vinda do formulário do Admin (Prévia no portal) — substitui o serviço salvo ou entra na especialidade
 export async function fetchCatalog(client: { from: typeof supabase.from } = supabase, previa?: Record<string, unknown> | null): Promise<CatalogSpecialty[]> {
   // Busca serviços e imagens das especialidades em paralelo
-  const [servicosResult, especialidadesResult, etapasResult] = await Promise.all([
+  const [servicosResult, especialidadesResult, etapasResult, itensResult] = await Promise.all([
     client.from('servicos').select('*').eq('ativo', true).order('especialidade').order('nome'),
     client.from('especialidades').select('nome, imagem').eq('ativo', true),
     client.from('wizard_etapas').select('id, titulo, pergunta, ajuda, tipo, obrigatoria, cobrada, opcoes').eq('ativo', true),
+    client.from('catalogo_itens').select('id, texto').eq('tipo', 'inclui'),
   ])
+  const textoItem: Record<string, string> = {}
+  for (const i of (itensResult.data || []) as { id: string; texto: string }[]) textoItem[i.id] = i.texto
   const etapasPorId: Record<string, EtapaPers> = {}
   for (const e of (etapasResult.data || []) as EtapaPers[]) etapasPorId[e.id] = e
 
@@ -256,6 +261,11 @@ export async function fetchCatalog(client: { from: typeof supabase.from } = supa
         const ids = (sv.ordemEtapas || []).filter(k => k.startsWith('e:')).map(k => k.slice(2))
         sv.etapasPers = Object.fromEntries(ids.filter(id => etapasPorId[id]).map(id => [id, etapasPorId[id]]))
         sv.ordemEtapas = (sv.ordemEtapas || []).filter(k => !k.startsWith('e:') || etapasPorId[k.slice(2)])
+        // Itens inclusos dispensáveis: só os que continuam inclusos e têm desconto
+        const inclui = new Set(Array.isArray(r.inclui_ids) ? (r.inclui_ids as string[]) : [])
+        sv.inclusosDispensaveis = (Array.isArray(r.inclui_descontos) ? (r.inclui_descontos as { item_id: string; valor: number }[]) : [])
+          .filter(d => inclui.has(d.item_id) && textoItem[d.item_id] && Number(d.valor) > 0)
+          .map(d => ({ id: d.item_id, nome: textoItem[d.item_id], valor: Math.round(Number(d.valor) * 100) / 100 }))
         return sv
       }),
     }
