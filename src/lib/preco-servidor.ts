@@ -1,5 +1,5 @@
 import { fetchCatalog } from '@/lib/catalog';
-import { mesclarCatalogo, calcularPrecoItem, servicoParaCalculo, descontoDaConta, tipoDaConta, P } from '@/lib/preco';
+import { mesclarCatalogo, calcularPrecoItem, servicoParaCalculo, itensDispensados, descontoDaConta, tipoDaConta, P } from '@/lib/preco';
 
 // Confere no servidor o preço de cada item do carrinho com o mesmo cálculo do portal (src/lib/preco.js).
 // O valor que vale para o pedido e para a cobrança é sempre o calculado aqui.
@@ -40,6 +40,10 @@ export async function conferirItens(db: Db, itens: Item[], cliente: { tipo_clien
       }
       it.etapas = etapas;
       it.etapasResumo = Object.entries(etapas).map(([id, v]) => ({ titulo: defs[id].titulo, respostas: v.map(o => defs[id].opcoes.find(x => x.id === o)?.rotulo).filter(Boolean) }));
+      // Itens inclusos dispensados: só os que o serviço permite (e só em Plan. + Impressão); texto e valor refeitos aqui
+      const dispensados = itensDispensados(sv, it, serviceType) as { id: string; nome: string; valor: number }[];
+      it.dispensados = dispensados.map(d => d.id);
+      it.dispensadosResumo = dispensados.map(d => ({ item_id: d.id, nome: d.nome, valor: d.valor }));
       preco = calcularPrecoItem({ service: servicoParaCalculo(sv, serviceType), serviceType, discount: desconto }, it);
     }
     const freteInf = Number((it.freight as Record<string, unknown> | null)?.value) || 0;
